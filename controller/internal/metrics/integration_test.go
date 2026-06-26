@@ -20,12 +20,17 @@ func TestClientsAgainstMockShapes(t *testing.T) {
 	defer prom.Close()
 
 	oc := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		// $9.00/mo => hourly 9/730 => totalCost over 24h.
-		hourly := 9.0 / 730.0
-		total := hourly * 24
+		// Real OpenCost aggregates by pod and reports pod-shaped names. Two pods
+		// of the same Deployment at $4.50/mo each must sum to $9.00 once the
+		// controller strips the ReplicaSet/pod hash suffixes.
+		hourly := 4.5 / 730.0
+		perPod := strconv.FormatFloat(hourly*24, 'f', -1, 64)
+		win := `,"window":{"start":"2026-06-18T00:00:00Z","end":"2026-06-19T00:00:00Z"}}`
+		body := `{"code":200,"data":[{` +
+			`"podinfo-bursty-54677749cd-48kdl":{"name":"podinfo-bursty-54677749cd-48kdl","totalCost":` + perPod + win + `,` +
+			`"podinfo-bursty-54677749cd-vxtzl":{"name":"podinfo-bursty-54677749cd-vxtzl","totalCost":` + perPod + win +
+			`}]}`
 		w.Header().Set("Content-Type", "application/json")
-		body := `{"code":200,"data":[{"podinfo-bursty":{"name":"podinfo-bursty","totalCost":` +
-			strconv.FormatFloat(total, 'f', -1, 64) + `,"window":{"start":"2026-06-18T00:00:00Z","end":"2026-06-19T00:00:00Z"}}}]}`
 		_, _ = w.Write([]byte(body))
 	}))
 	defer oc.Close()

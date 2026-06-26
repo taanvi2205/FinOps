@@ -29,8 +29,10 @@ spec:
           image: ghcr.io/stefanprodan/podinfo:6.7.0   # has an arm64 image
           ports: [{containerPort: 9898, name: http}]
           resources:
-            requests: {cpu: 50m, memory: 32Mi}
-            limits: {cpu: 200m, memory: 64Mi}
+            # Sized to mimic a real service so cost figures are meaningful (~$/mo,
+            # not cents). OpenCost prices on requests; these reflect a modest prod app.
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
 ---
 apiVersion: v1
 kind: Service
@@ -63,8 +65,10 @@ spec:
           image: ghcr.io/stefanprodan/podinfo:6.7.0
           ports: [{containerPort: 9898, name: http}]
           resources:
-            requests: {cpu: 50m, memory: 32Mi}
-            limits: {cpu: 200m, memory: 64Mi}
+            # Sized to mimic a real service so cost figures are meaningful (~$/mo,
+            # not cents). OpenCost prices on requests; these reflect a modest prod app.
+            requests: {cpu: 500m, memory: 512Mi}
+            limits: {cpu: "1", memory: 1Gi}
 ---
 apiVersion: v1
 kind: Service

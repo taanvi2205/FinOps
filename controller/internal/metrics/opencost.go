@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -49,13 +50,18 @@ type allocationEntry struct {
 	} `json:"window"`
 }
 
-// MonthlyCostByController calls the allocation API aggregated by controller and
-// returns a projected $/month for each controller (deployment) name.
+// MonthlyCostByController returns a projected $/month keyed by deployment name.
 //
-// We average the cost across the window (OpenCost returns it as a single
-// totalCost over the requested window) and project to a month. Averaging over
-// the window — rather than reading a single instantaneous sample — is the
-// guide's defence against OpenCost's cost lag / noisy readings.
+// It aggregates by POD (not OpenCost's "controller") and maps each pod back to
+// its owning Deployment by stripping the ReplicaSet + pod hash suffixes
+// (podinfo-bursty-54677749cd-48kdl -> podinfo-bursty). This is the robust path:
+// on many clusters OpenCost reports controllerKind/controller as null, which
+// drops Deployments into __unallocated__ under aggregate=controller. Pod-level
+// data is always attributed, so summing pods per deployment always works.
+//
+// We average cost across the window and project to a month (× 730). Averaging
+// over the window — not a single instantaneous sample — is the defence against
+// OpenCost's cost lag / noisy readings.
 func (o *OpenCostClient) MonthlyCostByController(ctx context.Context, window string) (map[string]float64, error) {
 	u, err := url.Parse(o.base + "/allocation/compute")
 	if err != nil {
@@ -63,7 +69,7 @@ func (o *OpenCostClient) MonthlyCostByController(ctx context.Context, window str
 	}
 	q := u.Query()
 	q.Set("window", window) // e.g. "24h"
-	q.Set("aggregate", "controller")
+	q.Set("aggregate", "pod")
 	u.RawQuery = q.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -87,7 +93,7 @@ func (o *OpenCostClient) MonthlyCostByController(ctx context.Context, window str
 	out := map[string]float64{}
 	for _, set := range ar.Data {
 		for name, entry := range set {
-			if name == "" || name == "__unallocated__" {
+			if name == "" || name == "__unallocated__" || name == "__idle__" {
 				continue
 			}
 			hours := entry.Window.End.Sub(entry.Window.Start).Hours()
@@ -95,8 +101,19 @@ func (o *OpenCostClient) MonthlyCostByController(ctx context.Context, window str
 				continue
 			}
 			hourly := entry.TotalCost / hours
-			out[name] += hourly * hoursPerMonth
+			out[deploymentFromPod(name)] += hourly * hoursPerMonth
 		}
 	}
 	return out, nil
+}
+
+// deploymentFromPod maps a pod name to its Deployment by stripping the trailing
+// ReplicaSet hash and pod suffix (the last two "-" segments). Pods not created
+// by a Deployment (no two trailing hash segments) are returned unchanged.
+func deploymentFromPod(pod string) string {
+	parts := strings.Split(pod, "-")
+	if len(parts) >= 3 {
+		return strings.Join(parts[:len(parts)-2], "-")
+	}
+	return pod
 }
