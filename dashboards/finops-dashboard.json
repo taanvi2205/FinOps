@@ -1,0 +1,139 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "title": "FinOps — Cost-Aware Kubernetes",
+  "uid": "finops-cost-aware",
+  "schemaVersion": 39,
+  "tags": ["finops", "cost", "keda"],
+  "time": { "from": "now-6h", "to": "now" },
+  "refresh": "30s",
+  "templating": {
+    "list": [
+      {
+        "name": "DS_PROMETHEUS",
+        "type": "datasource",
+        "query": "prometheus",
+        "current": {},
+        "label": "Prometheus"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Estimated savings (the money shot)",
+      "description": "Cumulative $ saved = sum(workload hourly cost x time spent at zero). Goes up because this system exists.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "currencyUSD", "color": { "mode": "fixed", "fixedColor": "green" }, "decimals": 2 }
+      },
+      "options": { "colorMode": "value", "graphMode": "area", "textMode": "value" },
+      "targets": [
+        { "expr": "max(finops_estimated_savings_dollars)", "legendFormat": "saved", "refId": "A" }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Currently scaled to zero",
+      "description": "Count of managed workloads sleeping right now.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "fieldConfig": {
+        "defaults": { "unit": "short", "color": { "mode": "thresholds" },
+          "thresholds": { "steps": [ { "color": "blue", "value": null }, { "color": "green", "value": 1 } ] } }
+      },
+      "options": { "colorMode": "value", "graphMode": "none", "textMode": "value_and_name" },
+      "targets": [
+        { "expr": "max(finops_scaled_to_zero_workloads)", "legendFormat": "asleep", "refId": "A" },
+        { "expr": "max(finops_managed_workloads)", "legendFormat": "managed", "refId": "B" }
+      ]
+    },
+    {
+      "type": "table",
+      "title": "Sleeping apps (list)",
+      "description": "Which managed workloads are at 0 replicas right now (via kube-state-metrics).",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "options": { "showHeader": true },
+      "targets": [
+        {
+          "expr": "kube_deployment_spec_replicas{deployment=~\"podinfo.*\"} == 0",
+          "format": "table",
+          "instant": true,
+          "refId": "A"
+        }
+      ],
+      "transformations": [
+        { "id": "organize", "options": { "excludeByName": { "Time": true, "Value": true, "__name__": true, "job": true, "instance": true } } }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Cost per workload over time",
+      "description": "Projected $/month per managed workload, stacked so the expensive app is obvious at a glance.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": { "drawStyle": "line", "fillOpacity": 40, "stacking": { "mode": "normal" } }
+        }
+      },
+      "targets": [
+        {
+          "expr": "finops_workload_monthly_cost_dollars",
+          "legendFormat": "{{namespace}}/{{workload}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Budget vs actual per namespace",
+      "description": "Projected monthly cost per namespace against the CostPolicy namespaceBudget. Red region = breach.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 8 },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "custom": { "drawStyle": "line", "fillOpacity": 10 },
+          "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "red", "value": 5 } ] }
+        },
+        "overrides": [
+          {
+            "matcher": { "id": "byName", "options": "budget" },
+            "properties": [ { "id": "custom.lineStyle", "value": { "dash": [10, 10], "fill": "dash" } }, { "id": "color", "value": { "mode": "fixed", "fixedColor": "red" } } ]
+          }
+        ]
+      },
+      "targets": [
+        {
+          "expr": "finops_namespace_monthly_cost_dollars",
+          "legendFormat": "{{namespace}} actual",
+          "refId": "A"
+        },
+        {
+          "expr": "vector(5)",
+          "legendFormat": "budget",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Ingress requests per managed service",
+      "description": "The traffic signal the controller reads. Flat-zero for idleAfter => scale to zero.",
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 17 },
+      "fieldConfig": { "defaults": { "unit": "reqps" } },
+      "targets": [
+        {
+          "expr": "sum by (service) (rate(nginx_ingress_controller_requests{service=~\"podinfo.*\"}[5m]))",
+          "legendFormat": "{{service}}",
+          "refId": "A"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+# Exposes the controller's /metrics (the finops_* gauges) and tells the
+# kube-prometheus-stack to scrape them, so the Grafana dashboard has data.
+# Apply alongside controller-deployment.yaml (in-cluster mode).
+apiVersion: v1
+kind: Service
+metadata:
+  name: finops-controller-metrics
+  namespace: finops
+  labels:
+    app.kubernetes.io/name: finops-controller
+spec:
+  selector:
+    app.kubernetes.io/name: finops-controller
+  ports:
+    - name: metrics
+      port: 8080
+      targetPort: metrics
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: finops-controller
+  namespace: finops
+  labels:
+    # kube-prometheus-stack only selects ServiceMonitors with this release label.
+    release: kube-prom
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: finops-controller
+  namespaceSelector:
+    matchNames: [finops]
+  endpoints:
+    - port: metrics
+      interval: 30s

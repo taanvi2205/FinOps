@@ -1,0 +1,46 @@
+# In-cluster deployment of finops-controller (the "final demo" launch mode).
+# For local dev you run `go run ./cmd` against your kubeconfig with port-forwards
+# instead; this manifest points at the in-cluster service DNS.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: finops
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: finops-controller
+  namespace: finops
+  labels:
+    app.kubernetes.io/name: finops-controller
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: finops-controller
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: finops-controller
+    spec:
+      serviceAccountName: finops-controller
+      containers:
+        - name: controller
+          # Build + push a multi-arch (arm64!) image, then set it here.
+          image: ghcr.io/taanvi/finops-controller:latest
+          args:
+            - --prometheus-url=http://kube-prom-kube-prometheus-prometheus.monitoring:9090
+            - --opencost-url=http://opencost.opencost:9003
+            - --host-template=%s.example.com
+          ports:
+            - {name: metrics, containerPort: 8080}
+            - {name: health, containerPort: 8081}
+          livenessProbe:
+            httpGet: {path: /healthz, port: health}
+            initialDelaySeconds: 15
+          readinessProbe:
+            httpGet: {path: /readyz, port: health}
+            initialDelaySeconds: 5
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 128Mi}

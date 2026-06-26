@@ -1,0 +1,78 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: costpolicies.finops.taanvi.dev
+spec:
+  group: finops.taanvi.dev
+  scope: Namespaced
+  names:
+    kind: CostPolicy
+    listKind: CostPolicyList
+    plural: costpolicies
+    singular: costpolicy
+    shortNames: [cp]
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      additionalPrinterColumns:
+        - name: Savings
+          type: string
+          jsonPath: .status.estimatedSavings
+          description: Estimated $ saved so far
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [selector]
+              properties:
+                selector:
+                  type: object
+                  description: Selects which Deployments this policy manages.
+                  properties:
+                    matchLabels:
+                      type: object
+                      additionalProperties:
+                        type: string
+                    matchExpressions:
+                      type: array
+                      items:
+                        type: object
+                        required: [key, operator]
+                        properties:
+                          key: {type: string}
+                          operator: {type: string}
+                          values:
+                            type: array
+                            items: {type: string}
+                idleAfter:
+                  type: string
+                  default: "30m"
+                  description: No traffic this long -> idle (Go duration).
+                minMonthlyCost:
+                  type: string
+                  default: "1.00"
+                  description: Ignore apps cheaper than this projected $/month.
+                cooldown:
+                  type: string
+                  default: "10m"
+                  description: Anti-flap window; don't act again within it.
+                namespaceBudget:
+                  type: string
+                  default: "5.00"
+                  description: $/month per namespace; breach emits an event.
+                wake:
+                  type: string
+                  enum: [keda-http]
+                  default: keda-http
+                  description: Wake-on-demand strategy.
+            status:
+              type: object
+              x-kubernetes-preserve-unknown-fields: true
+      subresources:
+        status: {}

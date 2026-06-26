@@ -1,0 +1,30 @@
+# Go
+/bin/
+*.test
+*.out
+vendor/
+
+# Terraform (now under examples/aws-deploy/terraform/ — match anywhere)
+**/.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+.terraform.lock.hcl
+crash.log
+
+# Build guide source material (not part of the project)
+cost-aware-k8s-build-guide.md.pdf
+
+# Kube / secrets
+kubeconfig
+*.kubeconfig
+*.pem
+*.key
+oci_api_key*
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

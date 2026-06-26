@@ -1,0 +1,21 @@
+# Copy to terraform.tfvars and fill in. Get these from the OCI console:
+#   User -> API Keys -> Add API Key (download the private key; the console shows
+#   tenancy/user OCIDs and the fingerprint in the generated config snippet).
+
+tenancy_ocid     = "ocid1.tenancy.oc1..xxxx"
+user_ocid        = "ocid1.user.oc1..xxxx"
+fingerprint      = "aa:bb:cc:dd:ee:ff:..."
+private_key_path = "~/.oci/oci_api_key.pem"
+region           = "us-ashburn-1"
+
+compartment_ocid = "ocid1.tenancy.oc1..xxxx" # often same as tenancy for a personal account
+
+ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+ssh_ingress_cidr    = "0.0.0.0/0" # tighten to "YOUR.IP/32"
+
+# Always Free Ampere allocation: up to 4 OCPU / 24GB total.
+instance_ocpus     = 2
+instance_memory_gb = 12
+
+# If `apply` fails with "Out of host capacity", bump ad_index (0,1,2) and retry.
+ad_index = 0

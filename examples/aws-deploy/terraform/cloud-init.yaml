@@ -1,0 +1,32 @@
+#cloud-config
+# Runs on first boot of the Ampere VM. Fixes the two Oracle gotchas (iptables)
+# and installs k3s with Traefik disabled, so the box is k8s-ready unattended.
+package_update: true
+packages:
+  - iptables-persistent
+
+write_files:
+  - path: /opt/finops/bootstrap.sh
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      # --- firewall layer 2: the VM's own iptables (Oracle ships restrictive) ---
+      iptables -I INPUT 6 -m state --state NEW -p tcp --dport 6443 -j ACCEPT
+      iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80   -j ACCEPT
+      iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443  -j ACCEPT
+      iptables -I INPUT 6 -p udp --dport 8472 -j ACCEPT          # flannel vxlan
+      iptables -I INPUT 6 -s 10.42.0.0/16 -j ACCEPT              # pod CIDR
+      iptables -I INPUT 6 -s 10.43.0.0/16 -j ACCEPT              # service CIDR
+      netfilter-persistent save || true
+
+      # --- k3s (single node, no bundled Traefik; we run ingress-nginx) ---------
+      curl -sfL https://get.k3s.io | INSTALL_K3S_EXEC="--disable traefik" sh -
+
+      # Make the kubeconfig group-readable so the ubuntu user can copy it.
+      until [ -f /etc/rancher/k3s/k3s.yaml ]; do sleep 2; done
+      chmod 644 /etc/rancher/k3s/k3s.yaml
+
+runcmd:
+  - /opt/finops/bootstrap.sh

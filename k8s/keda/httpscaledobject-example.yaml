@@ -1,0 +1,20 @@
+# Phase 5 — example of the HTTPScaledObject the controller creates per managed
+# app. You don't apply this by hand in normal operation; the controller's
+# internal/keda package generates an equivalent object when it scales an app to
+# zero. It's here to document the shape and to let you test KEDA standalone.
+apiVersion: http.keda.sh/v1alpha1
+kind: HTTPScaledObject
+metadata:
+  name: podinfo-bursty
+  namespace: demo
+spec:
+  hosts:
+    - podinfo-bursty.example.com
+  scaleTargetRef:
+    deployment: podinfo-bursty
+    service: podinfo-bursty
+    port: 9898
+  replicas:
+    min: 0
+    max: 3
+  scaledownPeriod: 300

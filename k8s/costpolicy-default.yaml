@@ -1,0 +1,15 @@
+# The policy object the controller enforces. Matches the build guide's CRD.
+apiVersion: finops.taanvi.dev/v1alpha1
+kind: CostPolicy
+metadata:
+  name: default
+  namespace: finops
+spec:
+  selector:
+    matchLabels:
+      finops.io/managed: "true"
+  idleAfter: 30m          # no traffic this long -> idle
+  minMonthlyCost: "1.00"  # ignore apps too cheap to bother with
+  cooldown: 10m           # anti-flap: don't act again within this window
+  namespaceBudget: "5.00" # $/month per namespace; breach -> alert
+  wake: keda-http         # delegate wake to KEDA

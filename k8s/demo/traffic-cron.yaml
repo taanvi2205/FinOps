@@ -1,0 +1,30 @@
+# Phase 2 — traffic asymmetry.
+# A CronJob curls podinfo-steady through the ingress every minute, so its
+# nginx_ingress_controller_requests stays non-zero and the controller leaves it
+# alive. podinfo-bursty gets NO steady traffic, so after idleAfter it is scaled
+# to zero. To demo a burst, curl podinfo-bursty by hand once, then go silent.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: keep-steady-warm
+  namespace: demo
+spec:
+  schedule: "* * * * *"          # every minute
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      ttlSecondsAfterFinished: 120
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: curl
+              image: curlimages/curl:8.10.1   # has an arm64 image
+              # Hit the ingress controller directly with the Host header so the
+              # request is counted against the podinfo-steady service.
+              command: ["sh", "-c"]
+              args:
+                - >
+                  curl -s -o /dev/null -w "steady: %{http_code}\n"
+                  -H "Host: podinfo-steady.example.com"
+                  http://ingress-ingress-nginx-controller.ingress.svc.cluster.local/

@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FinOps — Cost-Aware Kubernetes</title>
+  <style>
+    :root { --bg:#0d1117; --card:#161b22; --line:#30363d; --fg:#e6edf3; --muted:#8b949e; --green:#3fb950; --blue:#58a6ff; --red:#f85149; --amber:#d29922; }
+    * { box-sizing: border-box; }
+    body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--fg); }
+    header { padding:20px 28px; border-bottom:1px solid var(--line); display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:space-between; }
+    h1 { margin:0; font-size:18px; }
+    h1 span { color:var(--muted); font-weight:400; }
+    .wrap { padding:20px 28px; max-width:1040px; margin:0 auto; }
+
+    /* responsive cards: 3 up, collapsing to 1 on small screens */
+    .cards { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:14px; margin-bottom:22px; }
+    .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; }
+    .card .label { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+    .card .value { font-size:clamp(26px, 5vw, 34px); font-weight:600; margin-top:6px; }
+    .card.savings .value { color:var(--green); }
+    .card.asleep .value { color:var(--blue); }
+
+    .panel { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:18px 20px; margin-bottom:22px; }
+    .panel h2 { margin:0 0 4px; font-size:15px; }
+    .panel .sub { color:var(--muted); font-size:13px; margin-bottom:14px; }
+    .row { display:flex; flex-wrap:wrap; gap:12px; align-items:flex-end; }
+    .field { flex:1 1 260px; display:flex; flex-direction:column; gap:5px; }
+    .field label { font-size:12px; color:var(--muted); }
+    input[type=text] { background:#0d1117; border:1px solid var(--line); color:var(--fg); border-radius:7px; padding:9px 11px; font:13px monospace; width:100%; }
+    input[type=text]:focus { outline:none; border-color:var(--blue); }
+    .btns { display:flex; gap:8px; flex-wrap:wrap; }
+    button { border:1px solid var(--line); background:#21262d; color:var(--fg); border-radius:7px; padding:9px 16px; font-size:13px; cursor:pointer; }
+    button.primary { background:var(--blue); border-color:var(--blue); color:#04101f; font-weight:600; }
+    button:hover { filter:brightness(1.1); }
+    .ds-status { margin-top:12px; font-size:13px; display:flex; gap:18px; flex-wrap:wrap; }
+    .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:6px; vertical-align:middle; background:var(--muted); }
+    .dot.ok { background:var(--green); } .dot.bad { background:var(--red); }
+    .mock-badge { font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(210,153,34,.15); color:var(--amber); margin-left:8px; }
+
+    table { width:100%; border-collapse:collapse; background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+    th,td { text-align:left; padding:11px 14px; border-bottom:1px solid var(--line); font-size:14px; }
+    th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+    tr:last-child td { border-bottom:none; }
+    .pill { display:inline-block; padding:2px 9px; border-radius:999px; font-size:12px; font-weight:600; }
+    .pill.zero { background:rgba(88,166,255,.15); color:var(--blue); }
+    .pill.up { background:rgba(63,185,80,.15); color:var(--green); }
+    .meta { color:var(--muted); font-size:12px; margin-top:14px; }
+    .empty { color:var(--muted); padding:18px 14px; }
+    code { background:#21262d; padding:1px 6px; border-radius:5px; }
+    .table-scroll { overflow-x:auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>FinOps <span>— scales idle workloads to zero on its own</span></h1>
+    <span id="ds-pill" class="mock-badge" style="display:none">mock data</span>
+  </header>
+
+  <div class="wrap">
+    <div class="cards">
+      <div class="card savings">
+        <div class="label">Estimated savings</div>
+        <div class="value" id="savings">$0.00</div>
+      </div>
+      <div class="card asleep">
+        <div class="label">Scaled to zero</div>
+        <div class="value" id="asleep">0</div>
+      </div>
+      <div class="card">
+        <div class="label">Managed workloads</div>
+        <div class="value" id="managed">0</div>
+      </div>
+    </div>
+
+    <!-- Connect-your-own-cluster: point at any cluster's Prometheus + OpenCost -->
+    <div class="panel">
+      <h2>Data sources <span id="ds-mock" class="mock-badge" style="display:none">currently using bundled mocks</span></h2>
+      <div class="sub">Cloud-agnostic — point at any cluster's Prometheus &amp; OpenCost (EKS / GKE / AKS / k3s), or the bundled mocks. Changes take effect on the next reconcile, no restart.</div>
+      <div class="row">
+        <div class="field">
+          <label for="prom">Prometheus URL</label>
+          <input type="text" id="prom" placeholder="http://prometheus.monitoring:9090" />
+        </div>
+        <div class="field">
+          <label for="oc">OpenCost URL</label>
+          <input type="text" id="oc" placeholder="http://opencost.opencost:9003" />
+        </div>
+        <div class="btns">
+          <button id="test">Test</button>
+          <button id="save" class="primary">Connect</button>
+        </div>
+      </div>
+      <div class="ds-status" id="ds-status">
+        <span><span class="dot" id="dot-prom"></span>Prometheus</span>
+        <span><span class="dot" id="dot-oc"></span>OpenCost</span>
+        <span id="ds-msg" style="color:var(--muted)"></span>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Workload</th><th>Namespace</th><th>$/month</th><th>Requests (idle window)</th><th>State</th></tr>
+        </thead>
+        <tbody id="rows">
+          <tr><td colspan="5" class="empty">Loading…</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="meta">
+      Auto-refreshes every 3s from <code>/api/status</code>. Last reconcile: <span id="updated">—</span>.
+    </div>
+  </div>
+
+  <script>
+    function fmtMoney(s) {
+      const n = parseFloat(s || "0");
+      return n < 1 ? "$" + n.toFixed(4) : "$" + n.toFixed(2);
+    }
+
+    // ---- status polling ----
+    async function tick() {
+      try {
+        const r = await fetch("/api/status", { cache: "no-store" });
+        const s = await r.json();
+        document.getElementById("savings").textContent = fmtMoney(s.estimatedSavings);
+        document.getElementById("asleep").textContent  = s.asleepCount ?? 0;
+        document.getElementById("managed").textContent = s.managedCount ?? 0;
+        document.getElementById("updated").textContent = s.updatedAt || "—";
+
+        const tbody = document.getElementById("rows");
+        const ws = s.workloads || [];
+        if (ws.length === 0) {
+          tbody.innerHTML = '<tr><td colspan="5" class="empty">No managed workloads yet. Label a Deployment with <code>finops.io/managed: "true"</code>.</td></tr>';
+        } else {
+          tbody.innerHTML = ws.map(w => `
+            <tr>
+              <td>${w.name}</td>
+              <td>${w.namespace}</td>
+              <td>$${parseFloat(w.monthlyCost || "0").toFixed(2)}</td>
+              <td>${w.requestsInWindow}</td>
+              <td>${w.scaledToZero
+                ? '<span class="pill zero">asleep (was ' + (w.originalReplicas||0) + ')</span>'
+                : '<span class="pill up">running</span>'}</td>
+            </tr>`).join("");
+        }
+      } catch (e) {
+        document.getElementById("updated").textContent = "unreachable";
+      }
+    }
+
+    // ---- data-source config ----
+    function setDot(id, state) { // state: 'ok' | 'bad' | ''
+      const d = document.getElementById(id);
+      d.className = "dot" + (state ? " " + state : "");
+    }
+    async function loadDS() {
+      try {
+        const cfg = await (await fetch("/api/datasources")).json();
+        document.getElementById("prom").value = cfg.prometheusURL || "";
+        document.getElementById("oc").value   = cfg.openCostURL || "";
+        const mock = !!cfg.mocked;
+        document.getElementById("ds-mock").style.display = mock ? "" : "none";
+        document.getElementById("ds-pill").style.display = mock ? "" : "none";
+      } catch (e) {}
+    }
+    function currentCfg() {
+      return { prometheusURL: document.getElementById("prom").value.trim(),
+               openCostURL: document.getElementById("oc").value.trim() };
+    }
+    async function testDS() {
+      const msg = document.getElementById("ds-msg");
+      msg.textContent = "testing…"; setDot("dot-prom",""); setDot("dot-oc","");
+      try {
+        const r = await fetch("/api/datasources/test", { method:"POST", body: JSON.stringify(currentCfg()) });
+        const res = await r.json();
+        setDot("dot-prom", res.prometheus ? "ok" : "bad");
+        setDot("dot-oc", res.openCost ? "ok" : "bad");
+        msg.textContent = (res.prometheus && res.openCost) ? "both reachable ✓"
+          : [res.promError && ("Prom: "+res.promError), res.ocError && ("OpenCost: "+res.ocError)].filter(Boolean).join(" · ");
+      } catch (e) { msg.textContent = "test failed: " + e; }
+    }
+    async function saveDS() {
+      const msg = document.getElementById("ds-msg");
+      msg.textContent = "connecting…";
+      try {
+        const r = await fetch("/api/datasources", { method:"POST", body: JSON.stringify(currentCfg()) });
+        if (!r.ok) { msg.textContent = "error: " + (await r.text()); return; }
+        msg.textContent = "connected ✓ — applies next reconcile";
+        await loadDS(); testDS();
+      } catch (e) { msg.textContent = "save failed: " + e; }
+    }
+    document.getElementById("test").addEventListener("click", testDS);
+    document.getElementById("save").addEventListener("click", saveDS);
+
+    loadDS().then(testDS);
+    tick();
+    setInterval(tick, 3000);
+  </script>
+</body>
+</html>

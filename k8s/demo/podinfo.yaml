@@ -1,0 +1,105 @@
+# Phase 2 — two podinfo apps in a `demo` namespace, both labelled managed.
+# Traffic asymmetry is created by k8s/demo/traffic-cron.yaml:
+#   - podinfo-steady : curled every minute -> stays alive
+#   - podinfo-bursty : no steady traffic   -> scaled to zero by the controller
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: demo
+---
+# ---------- steady app (stays alive) ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: podinfo-steady
+  namespace: demo
+  labels:
+    app: podinfo-steady
+    finops.io/managed: "true"   # <- enrolls it with the CostPolicy
+spec:
+  replicas: 2                    # >1 so we can prove replica-count restore on wake
+  selector:
+    matchLabels: {app: podinfo-steady}
+  template:
+    metadata:
+      labels: {app: podinfo-steady}
+    spec:
+      containers:
+        - name: podinfo
+          image: ghcr.io/stefanprodan/podinfo:6.7.0   # has an arm64 image
+          ports: [{containerPort: 9898, name: http}]
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: podinfo-steady
+  namespace: demo
+spec:
+  selector: {app: podinfo-steady}
+  ports: [{port: 9898, targetPort: 9898, name: http}]
+---
+# ---------- bursty app (goes idle -> scaled to zero) ----------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: podinfo-bursty
+  namespace: demo
+  labels:
+    app: podinfo-bursty
+    finops.io/managed: "true"
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: podinfo-bursty}
+  template:
+    metadata:
+      labels: {app: podinfo-bursty}
+    spec:
+      containers:
+        - name: podinfo
+          image: ghcr.io/stefanprodan/podinfo:6.7.0
+          ports: [{containerPort: 9898, name: http}]
+          resources:
+            requests: {cpu: 50m, memory: 32Mi}
+            limits: {cpu: 200m, memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: podinfo-bursty
+  namespace: demo
+spec:
+  selector: {app: podinfo-bursty}
+  ports: [{port: 9898, targetPort: 9898, name: http}]
+---
+# Ingress so nginx_ingress_controller_requests carries per-service request
+# counts (the signal the controller reads as "traffic"). Once KEDA manages an
+# app, the HTTPScaledObject's host takes over routing; this ingress is the
+# pre-KEDA path used to measure baseline traffic.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: podinfo
+  namespace: demo
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: podinfo-steady.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: podinfo-steady, port: {number: 9898}}
+    - host: podinfo-bursty.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service: {name: podinfo-bursty, port: {number: 9898}}

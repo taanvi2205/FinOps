@@ -1,0 +1,47 @@
+# RBAC for the in-cluster deployment of finops-controller.
+# (Not needed for local port-forward dev, where your kubeconfig user's perms apply.)
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: finops-controller
+  namespace: finops
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: finops-controller
+rules:
+  - apiGroups: ["finops.taanvi.dev"]
+    resources: ["costpolicies"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: ["finops.taanvi.dev"]
+    resources: ["costpolicies/status"]
+    verbs: ["get", "update", "patch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+  - apiGroups: [""]
+    resources: ["services"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  - apiGroups: ["http.keda.sh"]
+    resources: ["httpscaledobjects"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: finops-controller
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: finops-controller
+subjects:
+  - kind: ServiceAccount
+    name: finops-controller
+    namespace: finops
